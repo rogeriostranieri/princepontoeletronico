@@ -402,6 +402,9 @@ select {
 </div>
 <div id="regimePrint" style="display:none"></div>
 
+<!-- Quadro de destaque: dados da planilha (empresa, funcionário, período e botões) -->
+<div id="painelDados">
+<div class="dados-titulo">📝 Dados da planilha <small>preencha e clique em <b>Gerar Planilha</b></small></div>
 <div class="linha-form">
   <label class="campo-form">Empresa:
     <input type="text" id="empresa" placeholder="Nome da Empresa">
@@ -429,6 +432,7 @@ select {
   <button onclick="document.getElementById('fileInput').click()" style="background: linear-gradient(90deg, #1976d2 60%, #42a5f5 100%);">📂 Carregar Dados</button>
   <input type="file" id="fileInput" accept=".txt" style="display:none;" onchange="carregarDados(event)">
   <button onclick="abrirWhatsApp()" style="background: linear-gradient(90deg, #25D366 60%, #128C7E 100%);">💬 Dúvidas WhatsApp</button>
+</div>
 </div>
 
 <div id="painelPlanilha" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">
@@ -2996,6 +3000,20 @@ button[onclick*="abrirWhatsApp"]:hover {
 #painelPlanilha, #painelRegime, #regimePeriodo, #painelConfig { box-sizing: border-box; max-width: 100%; }
 
 /* ─── Painel de regime (Portaria MTE 2.041/2026) ─── */
+#painelDados {
+  background: linear-gradient(180deg, #f3f8fd 0%, #ffffff 70%);
+  border-radius: var(--radius-md);
+  box-shadow: 0 3px 15px rgba(0,0,0,0.07);
+  border: 1px solid #d6e4f0;
+  border-left: 4px solid var(--primary);
+  padding: 16px 20px 6px;
+  margin-bottom: 20px;
+}
+.dados-titulo { font-size: 17px; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
+.dados-titulo small { font-weight: 400; color: #777; font-size: 12px; margin-left: 6px; }
+#painelDados .campo-form { font-weight: 600; color: var(--primary); }
+#painelDados input[type="text"], #painelDados input[type="date"] { background: #fff; border-color: #b9cde0; }
+#painelDados input[type="text"]:focus, #painelDados input[type="date"]:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(42,77,105,.15); }
 #painelRegime {
   background: white;
   border-radius: var(--radius-md);
@@ -3092,6 +3110,8 @@ button[onclick*="abrirWhatsApp"]:hover {
 .sim-tab th, .sim-tab td { font-size: 12px !important; padding: 5px 6px !important; }
 .sim-tab tr.sel td { background: #e3f2fd; font-weight: 700; }
 @media print {
+  #painelDados { box-shadow: none !important; border: none !important; background: none !important; padding: 0 !important; }
+  .dados-titulo { display: none !important; }
   #painelRegime { display: none !important; }
   #regimePeriodo { display: none !important; }
   #regimePrint { display: block !important; font-size: 11px; margin-bottom: 6px; }
@@ -3148,6 +3168,8 @@ body {
 /* Mobile: tudo em coluna, botões se expandem */
 @media (max-width: 640px) {
   body { padding: 8px 10px; }
+  #painelDados { padding: 12px 12px 4px; }
+  .dados-titulo small { display: block; margin: 2px 0 0; }
   h2   { font-size: 22px; }
 
   .campo-form,
