@@ -375,6 +375,33 @@ select {
 
 <h2>Planilha de Ponto Mensal</h2>
 
+<!-- Simulador de regime: Portaria MTE nº 2.041/2026 (EC nº 141/2026) -->
+<div id="painelRegime">
+  <div class="regime-titulo">📅 Regime de jornada <small>(Portaria MTE nº 2.041/2026 — fim da escala 6x1)</small></div>
+  <div class="regime-botoes">
+    <button type="button" class="regime-btn ativo" data-regime="auto" onclick="voltarDatasDaLei()">
+      <em class="regime-sel">✔ Este está selecionado</em>
+      Automático<span>segue as datas da lei (recomendado)</span>
+    </button>
+    <button type="button" class="regime-btn" data-regime="antecipar" onclick="abrirAntecipar()">
+      <em class="regime-sel">✔ Este está selecionado</em>
+      Antecipar<span id="anteciparInfo">a empresa mudou antes do prazo</span>
+    </button>
+    <button type="button" class="regime-btn" data-regime="antes" onclick="aplicarRegime('antes')">
+      <em class="regime-sel">✔ Este está selecionado</em>
+      Antigo (44h)<span>só para datas até 15/12/2026</span>
+    </button>
+  </div>
+  <div id="regimeStatus"></div>
+  <details class="regime-opcoes">
+    <summary>Casos especiais (12x36, turno, acordo coletivo)</summary>
+    <label class="regime-check"><input type="checkbox" id="regimeCompensatorio" onchange="atualizarRegimeStatus()"> Regime compensatório por convenção/acordo coletivo (Art. 4º §3º): repousos conferidos pela média do mês</label>
+    <label class="regime-check"><input type="checkbox" id="op1236" onchange="on1236()"> Escala 12x36 (Art. 8º): confere a média no mês e mostra o excedente de horas (liga o modo fixo)</label>
+    <label class="regime-check"><input type="checkbox" id="opTurno" onchange="atualizarRegimeStatus()"> Turno ininterrupto de revezamento (Art. 7º): jornada de 6h, salvo negociação coletiva</label>
+  </details>
+</div>
+<div id="regimePrint" style="display:none"></div>
+
 <div class="linha-form">
   <label class="campo-form">Empresa:
     <input type="text" id="empresa" placeholder="Nome da Empresa">
@@ -395,7 +422,7 @@ select {
 </div>
 
 <div class="barra-botoes">
-  <button onclick="gerarPlanilhaComValidacao()">Gerar Planilha</button>
+  <button onclick="pedirGerarPlanilha()">Gerar Planilha</button>
   <button id="btnConfig" onclick="mostrarConfiguracoes()">Configuração Semanal</button>
   <button onclick="window.print()">Imprimir</button>
   <button onclick="abrirModalSalvar()" style="background: linear-gradient(90deg, #2e7d32 60%, #4caf50 100%);">💾 Salvar Dados</button>
@@ -406,9 +433,10 @@ select {
 
 <div id="painelPlanilha" style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;">
 </div>
+<div id="regimePeriodo"></div>
 
 <!-- Modal para abono -->
-<div id="modalAbono" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.4);z-index:999;align-items:center;justify-content:center;">
+<div id="modalAbono" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:999;align-items:center;justify-content:center;">
   <div style="background:#fff;padding:24px 32px;border-radius:8px;box-shadow:0 2px 12px #0003;min-width:300px;text-align:center;">
     <h3>Horas a Abonar</h3>
     <input type="time" id="inputHorasAbonadas" step="60" style="font-size:18px;width:120px;">
@@ -424,15 +452,17 @@ select {
 </div>
 
 <!-- Modal: Configuração Semanal (painelConfig sempre no DOM para cálculos) -->
-<div id="modalConfigSemanal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.52);z-index:1500;align-items:center;justify-content:center;" onclick="if(event.target===this)fecharModalConfig()">
-  <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:400px;max-width:95vw;max-height:92vh;overflow:hidden;display:flex;flex-direction:column;">
+<div id="modalConfigSemanal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.52);z-index:1500;align-items:center;justify-content:center;" onclick="if(event.target===this)fecharModalConfig()">
+  <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:480px;max-width:95vw;max-height:92vh;overflow:hidden;display:flex;flex-direction:column;">
     <div style="background:var(--primary);padding:16px 20px;border-radius:12px 12px 0 0;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
       <div style="color:#fff;font-size:16px;font-weight:700;">⚙️ Configuração Semanal</div>
       <button onclick="fecharModalConfig()" style="background:none;border:none;color:rgba(255,255,255,0.85);font-size:26px;cursor:pointer;padding:0;line-height:1;box-shadow:none;text-transform:none;letter-spacing:0;font-weight:300;">×</button>
     </div>
     <div style="padding:14px 20px 4px;overflow-y:auto;flex:1;">
-      <p style="font-size:12px;color:#888;margin:0 0 10px 0;">Define a jornada e os dias de descanso — base de todos os cálculos.</p>
+      <p style="font-size:12px;color:#888;margin:0 0 10px 0;">Horário de cada dia e dias de descanso (marque <b>Descanso?</b> nos dias sem trabalho).</p>
       <div id="painelConfig">
+        <!-- Abas: uma escala para cada período da lei (modo Automático) -->
+        <div id="cfgAbas"></div>
         <table style="width:100%;font-size:14px;" id="tabelaConfigSemanal">
           <tr><th>Dia</th><th>Jornada</th><th>Descanso?</th></tr>
           <tr>
@@ -474,13 +504,76 @@ select {
             <td colspan="3" id="totalJornadaSemanal" style="text-align:center;"></td>
           </tr>
         </table>
-        <div style="font-size:12px;color:#666;margin-top:8px;padding-bottom:4px;">
-          <b>Dica:</b> Marque o dia de descanso semanal (padrão: domingo).
-        </div>
+        <!-- Avisos ao vivo: horas e folgas conferidas contra o regime do período escolhido -->
+        <div id="cfgAviso"></div>
+        <details class="cfg-info">
+          <summary>⏱️ Tolerância de 10 minutos (continua valendo)</summary>
+          <ul>
+            <li>Até <b>10 minutos no dia</b> (somando entradas e saídas) <b>não contam</b> como atraso nem como hora extra (CLT art. 58 §1º).</li>
+            <li>Passou de 10 min, conta <b>o tempo todo</b>, não só o que passou. Ex.: 12 min a mais = 12 min de extra (não 2).</li>
+            <li>A conta é feita sobre a <b>jornada configurada do dia</b>. Por isso configure a jornada exata: no regime de 42h com 5 dias, use <b>08:24</b>. Se deixar 08:00, quem trabalha 8h24 fica com <b>24 min de extra todo dia</b>. E quem configura 08:24 mas trabalha 8h fica com <b>24 min de falta</b>.</li>
+          </ul>
+        </details>
+        <details class="cfg-info">
+          <summary>📅 O que mudou (Portaria MTE nº 2.041/2026)</summary>
+          <ul>
+            <li><b>Até 15/12/2026:</b> 44h por semana e 1 descanso (6x1 permitido).</li>
+            <li><b>De 16/12/2026 a 15/12/2027:</b> 42h por semana e <b>2 descansos</b> (fim da 6x1). Ex.: 8h24 de segunda a sexta, sábado e domingo de descanso.</li>
+            <li><b>A partir de 16/12/2027:</b> 40h por semana e 2 descansos. Ex.: 8h de segunda a sexta.</li>
+            <li>O salário mensal não pode ser reduzido (Art. 6º e 10 §3º). O divisor da hora passa a ser 210 (42h) e depois 200 (40h).</li>
+            <li>Trabalho em dia de descanso é pago em dobro, a não ser que tenha folga compensatória na mesma semana (Art. 5º §6º).</li>
+            <li>Mês que pega as duas regras (ex.: dezembro/2026): no modo <b>Automático</b>, a Configuração Semanal tem uma <b>aba para cada período</b>. Configure a escala antiga e a nova, e cada dia usa a escala da sua data.</li>
+            <li>Se a empresa mudou <b>antes do prazo</b> (ex.: em 08/12), informe essa data na aba da escala nova. A data nunca pode ser depois do prazo da lei.</li>
+          </ul>
+        </details>
       </div>
     </div>
     <div style="padding:12px 20px;border-top:1px solid #eee;flex-shrink:0;">
       <button onclick="fecharModalConfig()" style="width:100%;padding:9px;background:var(--primary);border-radius:6px;font-size:14px;color:#fff;">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Antecipar — qual jornada e a partir de qual dia -->
+<div id="modalAntecipar" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.52);z-index:1650;align-items:center;justify-content:center;" onclick="if(event.target===this)fecharAntecipar()">
+  <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:400px;max-width:92vw;overflow:hidden;">
+    <div style="background:var(--primary);padding:16px 20px;color:#fff;font-size:16px;font-weight:700;">📅 Antecipar a nova jornada</div>
+    <div style="padding:16px 20px;font-size:14px;color:#444;line-height:1.5;">
+      <div style="font-weight:700;">1. Para qual jornada a empresa mudou?</div>
+      <div class="ant-opcoes">
+        <button type="button" class="ant-op" data-k="r42" onclick="escolherAntecipa('r42')">42h<small>8h24 seg–sex</small></button>
+        <button type="button" class="ant-op" data-k="r40" onclick="escolherAntecipa('r40')">40h<small>8h seg–sex</small></button>
+      </div>
+      <div style="font-weight:700;margin-top:12px;">2. Período da planilha</div>
+      <div class="ant-periodo">
+        <label>Data inicial<input type="date" id="antecipaIni"></label>
+        <label>Data final<input type="date" id="antecipaFim"></label>
+      </div>
+      <label style="font-weight:700;display:block;margin-top:12px;">3. A partir de qual dia a empresa mudou?
+        <input type="date" id="antecipaData" style="display:block;margin-top:6px;max-width:190px;">
+      </label>
+      <a href="#" id="antecipaTodo" style="font-size:12.5px;" onclick="document.getElementById('antecipaData').value=document.getElementById('antecipaIni').value;return false;">desde o 1º dia do período</a>
+      <div style="font-size:12.5px;color:#666;margin-top:10px;">Os dias antes dessa data continuam como estavam. A data fica salva no TXT e marcada na planilha.</div>
+      <div id="antecipaErro" style="color:#c62828;font-size:12.5px;margin-top:6px;"></div>
+    </div>
+    <div style="display:flex;gap:10px;padding:0 20px 18px;">
+      <button onclick="aplicarAntecipacao()" style="flex:1;background:linear-gradient(90deg,#2e7d32 60%,#4caf50 100%);">Aplicar</button>
+      <button onclick="fecharAntecipar()" style="flex:1;background:#888;">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: pergunta se a Configuração Semanal foi preenchida -->
+<div id="modalPerguntaConfig" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.52);z-index:1600;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:380px;max-width:92vw;overflow:hidden;">
+    <div style="background:var(--primary);padding:16px 20px;color:#fff;font-size:16px;font-weight:700;">⚙️ Configuração Semanal</div>
+    <div style="padding:18px 20px;font-size:14px;color:#444;line-height:1.5;">
+      Você já preencheu a <strong>Configuração Semanal</strong> (jornada de cada dia e dias de descanso)?
+      <div style="font-size:12px;color:#888;margin-top:6px;">Ela é a base de todos os cálculos da planilha.</div>
+    </div>
+    <div style="display:flex;gap:10px;padding:0 20px 18px;">
+      <button onclick="respostaConfig(true)" style="flex:1;background:linear-gradient(90deg,#2e7d32 60%,#4caf50 100%);">Sim, continuar</button>
+      <button onclick="respostaConfig(false)" style="flex:1;background:linear-gradient(90deg,var(--secondary) 60%,var(--secondary-light) 100%);">Não, preencher</button>
     </div>
   </div>
 </div>
@@ -492,7 +585,7 @@ select {
 </form>
 
 <!-- Modal: Salvar ou Enviar Dados -->
-<div id="modalSalvar" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.52);z-index:2000;align-items:center;justify-content:center;">
+<div id="modalSalvar" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.52);z-index:2000;align-items:center;justify-content:center;">
   <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:390px;max-width:92vw;overflow:hidden;">
     <div style="background:#2a4d69;padding:18px 22px;">
       <div style="color:#fff;font-size:17px;font-weight:700;">💾 Salvar Dados do Ponto</div>
@@ -519,7 +612,7 @@ select {
 </div>
 
 <!-- Modal: Confirmação de Envio por Email -->
-<div id="modalEnvioSucesso" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.52);z-index:2100;align-items:center;justify-content:center;">
+<div id="modalEnvioSucesso" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.52);z-index:2100;align-items:center;justify-content:center;">
   <div style="background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.22);width:390px;max-width:92vw;overflow:hidden;">
     <div style="background:#2e7d32;padding:18px 22px;">
       <div style="color:#fff;font-size:17px;font-weight:700;">✅ Email Enviado!</div>
@@ -579,20 +672,12 @@ const feriadosFixos = [
 
 // NOVA função para calcular total de jornada no período escolhido
 function calcularTotalJornadaPeriodo(dataInicial, dataFinal) {
-  let diasSemana = [0,0,0,0,0,0,0];
-  let d = new Date(dataInicial);
-  while (d <= dataFinal) { diasSemana[d.getDay()]++; d.setDate(d.getDate() + 1); }
+  // Soma dia a dia, usando o regime vigente em cada data
   let total = 0;
-  for (let i = 0; i < 7; i++) {
-    const jornada = document.getElementById([
-      "jornada_dom","jornada_seg","jornada_ter","jornada_qua",
-      "jornada_qui","jornada_sex","jornada_sab"
-    ][i]).value;
-    const isDescanso = document.querySelector('input[name="descanso"][value="'+i+'"]').checked;
-    if (!isDescanso && jornada) {
-      const [h, m] = jornada.split(":").map(Number);
-      total += (h * 60 + m) * diasSemana[i];
-    }
+  let d = new Date(dataInicial);
+  while (d <= dataFinal) {
+    if (!descansoData(d).includes(d.getDay())) total += jornadaMinData(d);
+    d.setDate(d.getDate() + 1);
   }
   return total;
 }
@@ -601,6 +686,7 @@ function calcularTotalJornadaPeriodo(dataInicial, dataFinal) {
 function calcular(el) {
   const row = el.parentElement.parentElement;
   const situacao = row.cells[2].querySelector("select").value;
+  row.removeAttribute('data-repouso-min'); // minutos trabalhados em dia de repouso (Art. 5º §6º)
   const cellAbono = row.querySelector(".horasAbonadas");
 
   // Mostra o campo de abono só se selecionado "abonado" ou "atestado"
@@ -687,7 +773,7 @@ function calcular(el) {
     }
   }
 
-  const descansoSemanal = getDescansoSemanal();
+  const descansoSemanal = descansoData(dataAtual);
   const isDomingo = diaSemanaNum === 0;
   const isFeriado = (() => {
     if (dataAtual) {
@@ -700,18 +786,11 @@ function calcular(el) {
   const isDescanso = descansoSemanal.includes(diaSemanaNum);
 
   // Jornada do dia conforme configuração semanal
-  const jornadaStr = getJornadaDiaSemana(diaSemanaNum);
-  if (!jornadaStr) return;
-  const [jh, jm] = jornadaStr.split(":").map(Number);
-  let jornadaMin = jh * 60 + jm;
+  let jornadaMin = jornadaMinData(dataAtual);
 
   // Se domingo e jornada do domingo for 00:00, use a jornada da segunda
   if (isDomingo && jornadaMin === 0) {
-    const segundaStr = getJornadaDiaSemana(1); // 1 = segunda-feira
-    if (segundaStr) {
-      const [jh2, jm2] = segundaStr.split(":").map(Number);
-      jornadaMin = jh2 * 60 + jm2;
-    }
+    jornadaMin = jornadaMinData(new Date(dataAtual.getFullYear(), dataAtual.getMonth(), dataAtual.getDate() + 1));
   }
 
   function toMin(hm) {
@@ -745,6 +824,28 @@ function calcular(el) {
   const normais = t1.normais + t2.normais;
   const noturnas = t1.noturnos + t2.noturnos;
 
+  // Dia ainda não preenchido (sem horário, sem situação, sem abono): fica em branco, igual a quando a planilha é gerada.
+  // Assim, mudar a configuração ou a data da escala não transforma os dias futuros em falta.
+  if (!situacao && !entrada1 && !saida1 && !entrada2 && !saida2 && !abonoMin) {
+    ['.horasTrabalhadas', '.extras', '.faltas', '.noturnas'].forEach(c => { row.querySelector(c).innerText = ''; });
+    row.querySelector(".faltas").classList.remove("falta-vermelho");
+    row.querySelector(".horasTrabalhadas").classList.remove("trabalhada-azul");
+    atualizarTotais();
+    return;
+  }
+
+  // 0. Férias / Licença: dia sem trabalho, sem falta e sem extra (ausência justificada, Art. 12 §2º)
+  if (situacao === "ferias" || situacao === "licenca") {
+    row.querySelector(".horasTrabalhadas").innerText = "-";
+    row.querySelector(".extras").innerText = "-";
+    row.querySelector(".faltas").innerText = "-";
+    row.querySelector(".noturnas").innerText = "-";
+    row.querySelector(".faltas").classList.remove("falta-vermelho");
+    row.querySelector(".horasTrabalhadas").classList.remove("trabalhada-azul");
+    atualizarTotais();
+    return;
+  }
+
   // 1. Se for feriado, trata tudo como hora extra
   if (situacao === "feriado" || isFeriado) {
     const extras = normais + noturnas + abonoMin;
@@ -760,6 +861,7 @@ function calcular(el) {
   // 2. Se for "Folga" (independente de ser descanso ou não), trata como extra
   if (situacao === "folga") {
     const extras = normais + noturnas + abonoMin;
+    if (extras > 0) row.setAttribute('data-repouso-min', extras);
     row.querySelector(".horasTrabalhadas").innerText = "-";
     row.querySelector(".extras").innerText =
       extras > 0 ? `${Math.floor(extras/60)}h${(extras%60).toString().padStart(2,"0")}m` : "-";
@@ -777,6 +879,7 @@ function calcular(el) {
     } else {
       // Qualquer horário lançado é extra
       const extras = normais + noturnas + abonoMin;
+      if (extras > 0) row.setAttribute('data-repouso-min', extras);
       row.querySelector(".horasTrabalhadas").innerText = "-";
       row.querySelector(".extras").innerText =
         extras > 0 ? `${Math.floor(extras/60)}h${(extras%60).toString().padStart(2,"0")}m` : "-";
@@ -945,7 +1048,7 @@ function gerarTabela() {
     const diaStr = `${d.getDate().toString().padStart(2, '0')}-${(d.getMonth()+1).toString().padStart(2, '0')}`;
     const isDomingo = diaSemanaNum === 0;
     const isFeriado = feriadosFixos.includes(diaStr);
-    const isDescanso = descansoSemanal.includes(diaSemanaNum);
+    const isDescanso = descansoData(d).includes(diaSemanaNum);
 
     // Adiciona a classe "folga" se for descanso
     let classe = "";
@@ -966,6 +1069,8 @@ function gerarTabela() {
           <option value="falta">Falta</option>
           <option value="folga">Folga</option>
           <option value="excecao">Exceção</option>
+          <option value="ferias">Férias</option>
+          <option value="licenca">Licença</option>
         </select>
       </td>
       <td><input type="time" onchange="calcular(this)" /></td>
@@ -996,6 +1101,14 @@ function gerarTabela() {
         <td colspan="7" style="text-align:right;">Total Jornada Prevista no Período:</td>
         <td id="totalJornadaMes" colspan="5"></td>
       </tr>
+      <tr style="font-weight:bold;background:#d8e6f2;">
+        <td colspan="7" style="text-align:right;">Limite legal do período (Art. 3º):</td>
+        <td id="totalLimiteLegal" colspan="5" style="text-align:left;"></td>
+      </tr>
+      <tr style="font-weight:bold;background:#fff3e0;">
+        <td colspan="7" style="text-align:right;">Escalas usadas no período:</td>
+        <td id="totalEscalas" colspan="5" style="text-align:left;font-weight:400;"></td>
+      </tr>
     </tfoot>`;
 
   html += "</table>";
@@ -1022,6 +1135,7 @@ function gerarTabela() {
 // Modifique a função gerarPlanilhaComValidacao
 function gerarPlanilhaComValidacao() {
   gerarTabela();
+  atualizarRegimeStatus();
   document.getElementById('painelPlanilha').style.display = '';
   adicionarBotaoImprimir();
   setTimeout(() => {
@@ -1193,6 +1307,7 @@ function atualizarTotais() {
   if (totalFaltasEl) totalFaltasEl.innerText = formatarMinutos(totalFaltas);
   if (totalNoturnasEl) totalNoturnasEl.innerText = formatarMinutos(totalNoturnas);
   if (totalAbonadasEl) totalAbonadasEl.innerText = formatarMinutos(totalAbonadas);
+  if (typeof atualizarConferenciaPeriodo === 'function') atualizarConferenciaPeriodo();
 }
 
 // Função para imprimir a planilha
@@ -1220,7 +1335,9 @@ function atualizarFolgasNaTabela() {
       'sexta-feira': 5, 'sexta': 5, 'sábado': 6, 'sabado': 6
     };
     const diaNum = mapa[diaSemanaNome];
-    if (descanso.includes(diaNum)) {
+    const dtLinha = dataDaLinha(linha);
+    const descLinha = dtLinha ? descansoData(dtLinha) : descanso;
+    if (descLinha.includes(diaNum)) {
       linha.classList.add('folga');
     } else {
       linha.classList.remove('folga');
@@ -1250,7 +1367,8 @@ function atualizaTotalSemanal() {
   if (totalElement) {
     totalElement.innerText = `Total Semanal: ${horas}h${minutos.toString().padStart(2, '0')}m`;
   }
-  
+  if (typeof atualizarRegimeStatus === 'function') atualizarRegimeStatus();
+
   // Atualiza também o total de jornada do período se a planilha estiver visível
   atualizarTotalJornadaPeriodo();
 }
@@ -1347,12 +1465,16 @@ function aceitarTermos() {
  * Salva todos os dados da planilha em um arquivo TXT
  */
 function salvarDados() {
+  if (abaCfg !== 'antes') mostrarAbaCfg('antes', true); // configuracaoSemanal = escala antiga
   try {
     // Cria objeto com todos os dados
     const dados = {
       versao: '1.0',
       dataExportacao: new Date().toISOString(),
-      
+      regime: regimeAtual,
+      regimeCompensatorio: !!document.getElementById('regimeCompensatorio')?.checked,
+      opcoesRegime: lerOpcoesRegime(),
+
       // Informações do funcionário e empresa
       informacoesPessoais: {
         empresa: document.getElementById('empresa')?.value || '',
@@ -1537,6 +1659,7 @@ function carregarDados(evento) {
       }
       
       // Restaura a configuração semanal
+      if (abaCfg !== 'antes') mostrarAbaCfg('antes', true);
       if (dados.configuracaoSemanal) {
         // Segunda
         if (dados.configuracaoSemanal.segunda) {
@@ -1583,8 +1706,14 @@ function carregarDados(evento) {
         // Atualiza o total semanal
         atualizaTotalSemanal();
       }
+      if (dados.regime && REGIMES[dados.regime]) marcarRegime(dados.regime);
+      const chkComp = document.getElementById('regimeCompensatorio');
+      if (chkComp) chkComp.checked = !!dados.regimeCompensatorio;
+      if (dados.opcoesRegime) aplicarOpcoesRegime(Object.assign({ regime: dados.regime }, dados.opcoesRegime));
+      atualizarRegimeStatus();
       
-      // Gera a planilha primeiro
+      // Gera a planilha primeiro (a configuração veio do arquivo)
+      configConfirmada = true;
       gerarPlanilhaComValidacao();
       
       // Aguarda um pouco para garantir que a tabela foi gerada
@@ -1696,11 +1825,27 @@ function carregarDados(evento) {
 // ─── Modal Configuração Semanal ───────────────────────────────────────────────
 
 function abrirModalConfig() {
+  if (typeof atualizarAvisoConfig === 'function') atualizarAvisoConfig();
   document.getElementById('modalConfigSemanal').style.display = 'flex';
 }
 
 function fecharModalConfig() {
   document.getElementById('modalConfigSemanal').style.display = 'none';
+  // Se o modal foi aberto a partir de "Gerar Planilha", segue para gerar
+  if (gerarAposConfig) { gerarAposConfig = false; configConfirmada = true; gerarPlanilhaComValidacao(); }
+}
+
+// Pergunta antes de gerar a planilha se a Configuração Semanal já foi preenchida
+let configConfirmada = false;
+let gerarAposConfig = false;
+function pedirGerarPlanilha() {
+  if (configConfirmada) { gerarPlanilhaComValidacao(); return; }
+  document.getElementById('modalPerguntaConfig').style.display = 'flex';
+}
+function respostaConfig(preenchida) {
+  document.getElementById('modalPerguntaConfig').style.display = 'none';
+  if (preenchida) { configConfirmada = true; gerarPlanilhaComValidacao(); }
+  else { gerarAposConfig = true; abrirModalConfig(); }
 }
 
 // ─── PONTO — Salvar / Enviar / WhatsApp ──────────────────────────────────────
@@ -1748,9 +1893,13 @@ function gerarPeriodoStr() {
 }
 
 function gerarDadosTxtObj() {
+  if (abaCfg !== 'antes') mostrarAbaCfg('antes', true); // configuracaoSemanal = escala antiga
   const dados = {
     versao: '1.0',
     dataExportacao: new Date().toISOString(),
+    regime: regimeAtual,
+    regimeCompensatorio: !!document.getElementById('regimeCompensatorio')?.checked,
+    opcoesRegime: lerOpcoesRegime(),
     informacoesPessoais: {
       empresa:     document.getElementById('empresa')?.value     || '',
       funcionario: document.getElementById('funcionario')?.value || ''
@@ -1825,6 +1974,7 @@ function gerarEmailHtmlPonto(empresa, funcionario, periodo) {
       ${_linhaEmail('Empresa', esc(empresa), '#1B2A41')}
       ${_linhaEmail('Funcionário', esc(funcionario), '#1B2A41')}
       ${_linhaEmail('Período', esc(periodo), '#1B2A41')}
+      ${window._escalasTxt ? _linhaEmail('Escalas', esc(window._escalasTxt), '#e65100') : ''}
     </table>
     <div style="font-size:11px;font-weight:700;color:#2a4d69;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;">Resumo do Período</div>
     <table style="width:100%;border-collapse:collapse;">
@@ -1925,6 +2075,730 @@ function abrirWhatsApp() {
 
   window.open('https://wa.me/554432288785?text=' + encodeURIComponent(texto), '_blank');
 }
+
+// ─── REGIME DE JORNADA — Portaria MTE nº 2.041/2026 ─────────────────────────
+// Art. 16: até 15/12/2026 (regime anterior) | 16/12/2026–15/12/2027: 42h | desde 16/12/2027: 40h
+// Art. 4º: dois dias de repouso semanal (24h cada) | Art. 10: divisor 200 (40h) / 210 (42h)
+// Art. 6º e 10 §3º: sem redução do salário mensal nominal.
+const REGIMES = {
+  antes: {
+    nome: 'Antes de 12/2026 (regime anterior)', limite: 44 * 60, repousos: 1, divisor: 220,
+    jornadas: { seg:'08:00', ter:'08:00', qua:'08:00', qui:'08:00', sex:'08:00', sab:'04:00', dom:'00:00' },
+    descanso: [0]
+  },
+  r42: {
+    nome: '16/12/2026 a 15/12/2027 (42h)', limite: 42 * 60, repousos: 2, divisor: 210,
+    jornadas: { seg:'08:24', ter:'08:24', qua:'08:24', qui:'08:24', sex:'08:24', sab:'00:00', dom:'00:00' },
+    descanso: [0, 6]
+  },
+  r40: {
+    nome: 'A partir de 16/12/2027 (40h)', limite: 40 * 60, repousos: 2, divisor: 200,
+    jornadas: { seg:'08:00', ter:'08:00', qua:'08:00', qui:'08:00', sex:'08:00', sab:'00:00', dom:'00:00' },
+    descanso: [0, 6]
+  }
+};
+let regimeAtual = 'antes';
+// Nome mostrado quando o regime é escolhido fixo (botões), não pela data
+const NOME_FIXO = { antes: 'Antigo regime — 44h, 1 descanso (6x1)', r42: '42h fixo (5x2)', r40: '40h antecipadas pela empresa (5x2)' };
+
+function marcarRegime(chave) {
+  document.querySelectorAll('.regime-btn').forEach(b =>
+    b.classList.toggle('ativo', b.dataset.regime === chave));
+}
+
+// ── Regime por data ─────────────────────────────────────────────────────────
+// Automático (padrão): cada dia da planilha usa o regime vigente na própria data.
+// Antes de 16/12/2026 vale a "Configuração Semanal" do usuário; depois, a escala padrão do regime.
+let regimeAuto = true;
+const _DK = ['dom','seg','ter','qua','qui','sex','sab'];
+function _hm(s) { if (!s) return 0; const [h, m] = s.split(':').map(Number); return h * 60 + m; }
+function _fmtHM(min) { min = Math.round(min); return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m`; }
+function isoLocal(d) { return `${d.getFullYear()}-${_fmt2(d.getMonth() + 1)}-${_fmt2(d.getDate())}`; }
+
+// Datas em que a empresa passou para cada escala: padrão = prazo da lei; pode ser antes, nunca depois
+const DATA_LEI = { r42: '2026-12-16', r40: '2027-12-16' };
+const dataMudanca = { r42: DATA_LEI.r42, r40: DATA_LEI.r40 };
+function _dm(k) {
+  let v = dataMudanca[k] || DATA_LEI[k];
+  if (v > DATA_LEI[k]) v = DATA_LEI[k];
+  if (k === 'r40' && v < _dm('r42')) v = _dm('r42');
+  return v;
+}
+function _diaAntes(iso) { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() - 1); return isoLocal(d); }
+function regimeParaData(iso) {
+  if (!iso) return null;
+  if (iso < _dm('r42')) return 'antes';
+  if (iso < _dm('r40')) return 'r42';
+  return 'r40';
+}
+// Etapas da lei com as datas da empresa (a de 42h some se a empresa foi direto para 40h)
+function etapasLei() {
+  const a = _dm('r42'), b = _dm('r40'), br = formatarDataBR;
+  return [
+    { k: 'antes', de: '0000-00-00', ate: _diaAntes(a), txt: `Até ${br(_diaAntes(a))}`, curto: `44h até ${br(_diaAntes(a))}` },
+    { k: 'r42', de: a, ate: _diaAntes(b), txt: `De ${br(a)} a ${br(_diaAntes(b))}`, curto: `42h de ${br(a)} a ${br(_diaAntes(b))}` },
+    { k: 'r40', de: b, ate: '9999-99-99', txt: `A partir de ${br(b)}`, curto: `40h a partir de ${br(b)}` }
+  ].filter(e => e.de <= e.ate);
+}
+function abaTxt(k) {
+  if (k === 'antes') return `Até ${formatarDataBR(_diaAntes(_dm('r42')))} (44h)`;
+  return `A partir de ${formatarDataBR(_dm(k))} (${k === 'r42' ? '42h' : '40h'})`;
+}
+function regimeDaData(d) { return (regimeAuto ? regimeParaData(isoLocal(d)) : regimeAtual) || 'antes'; }
+function regimeBase() {
+  if (!regimeAuto) return regimeAtual;
+  const f = document.getElementById('dataFinal')?.value || document.getElementById('dataInicial')?.value;
+  return regimeParaData(f) || 'antes';
+}
+// ── Escalas por período (modo Automático) ─────────────────────────────────
+// Cada período da lei tem sua escala; a tabela do modal mostra a aba ativa.
+// null = aba "automática": herda a escala anterior se couber no limite, senão usa a escala padrão 5x2.
+const escalas = { antes: null, r42: null, r40: null };
+let abaCfg = 'antes';
+let _trocandoAba = false;
+let _msgData = '';
+function _lerTabelaCfg() { return { j: _DK.map(d => document.getElementById('jornada_' + d).value || '00:00'), d: getDescansoSemanal() }; }
+function _escreverTabelaCfg(v) {
+  _DK.forEach((d, i) => { document.getElementById('jornada_' + d).value = v.j[i]; });
+  document.querySelectorAll('input[name="descanso"]').forEach(c => { c.checked = v.d.includes(parseInt(c.value)); });
+}
+function _escalaMin(v) { return v ? { j: v.j.map(_hm), d: v.d.slice() } : null; }
+function _paraTabela(c) { return { j: c.j.map(m => `${_fmt2(Math.floor(m / 60))}:${_fmt2(m % 60)}`), d: c.d.slice() }; }
+function _escalaDe(k) {
+  if (k === abaCfg && (k === 'antes' || escalas[k])) return _escalaMin(_lerTabelaCfg());
+  if (k === 'antes' && !escalas.antes) return _escalaMin(_lerTabelaCfg());
+  return _escalaMin(escalas[k]);
+}
+// Escala efetiva de um período e de onde ela veio (própria, herdada ou padrão)
+function _cfgInfo(k) {
+  const base = _escalaDe('antes');
+  if (!regimeAuto || k === 'antes') return { c: base, origem: 'propria' };
+  const own = _escalaDe(k);
+  if (own) return { c: own, origem: 'propria' };
+  const r = REGIMES[k];
+  const prev = k === 'r40' ? _cfgInfo('r42').c : base;
+  const tot = prev.j.reduce((s, m, i) => s + (prev.d.includes(i) ? 0 : m), 0);
+  // Escala que já cabe no limite é mantida (Art. 6º §2º: sem aumentar nem reduzir proporcionalmente)
+  if (tot <= r.limite) {
+    if (prev.d.length >= r.repousos) return { c: prev, origem: 'herdada' };
+    return { c: { j: prev.j, d: r.descanso.slice() }, origem: 'herdada-desc', repDe: prev.d.length };
+  }
+  return { c: { j: _DK.map(d => _hm(r.jornadas[d])), d: r.descanso.slice() }, origem: 'padrao', totDe: tot };
+}
+function _cfg(k) { return _cfgInfo(k).c; }
+
+function mostrarAbaCfg(k, semRecalc) {
+  k = 'antes'; // escalas agora ficam lado a lado; a tabela original é sempre a escala antiga
+  if (k !== abaCfg) {
+    if (abaCfg === 'antes') escalas.antes = _lerTabelaCfg();
+    abaCfg = k;
+    const v = k === 'antes' ? (escalas.antes || _lerTabelaCfg()) : (escalas[k] || _paraTabela(_cfgInfo(k).c));
+    _trocandoAba = true; _escreverTabelaCfg(v); _trocandoAba = false;
+  }
+  if (!semRecalc) recalcular();
+}
+function limparAbaCfg() {
+  if (abaCfg === 'antes') return;
+  escalas[abaCfg] = null;
+  _trocandoAba = true; _escreverTabelaCfg(_paraTabela(_cfgInfo(abaCfg).c)); _trocandoAba = false;
+  recalcular();
+}
+function mudarDataEscala(k, v) {
+  _msgData = '';
+  if (!v) v = DATA_LEI[k];
+  if (v > DATA_LEI[k]) { _msgData = `⚠️ A lei exige a mudança até ${formatarDataBR(DATA_LEI[k])}. Ficou a data da lei.`; v = DATA_LEI[k]; }
+  if (k === 'r40' && v < _dm('r42')) {
+    dataMudanca.r42 = v; // foi direto para 40h: não existe período de 42h
+    _msgData = `ℹ️ A empresa foi direto para 40h em ${formatarDataBR(v)}, então não há período de 42h.`;
+  }
+  dataMudanca[k] = v;
+  if (!etapasLei().some(e => e.k === abaCfg)) mostrarAbaCfg('r40', true);
+  recalcular();
+}
+// Escalas do período lado a lado na tabela da Configuração Semanal (uma coluna por período)
+// A coluna original (ids jornada_*) é sempre a escala antiga; as outras são criadas aqui.
+function _rotuloColuna(k) {
+  if (k === 'antes') return `Até ${formatarDataBR(_diaAntes(_dm('r42')))}<small>44h · escala antiga</small>`;
+  const lim = k === 'r42' ? '42h' : '40h';
+  const st = escalas[k]
+    ? `personalizada · <a href="#" onclick="limparEscala('${k}');return false;">voltar ao padrão</a>`
+    : 'padrão (pode mudar)';
+  return `${lim} a partir de<input type="date" class="cfg-dt" data-k="${k}" value="${_dm(k)}" max="${DATA_LEI[k]}" onchange="mudarDataEscala('${k}', this.value)"><small>${st}</small>`;
+}
+function _renderAbas() {
+  const tab = document.getElementById('tabelaConfigSemanal');
+  const el = document.getElementById('cfgAbas');
+  if (!tab) return;
+  if (el) el.innerHTML = _msgData ? `<div class="cfg-abas-nota cfg-alerta">${_msgData}</div>` : '';
+  const per = regimeAuto ? _etapasPeriodo().map(e => e.k) : ['antes'];
+  const extras = per.filter(k => k !== 'antes');
+  const base = per.includes('antes');
+  const cols = (base ? ['antes'] : []).concat(extras);
+  const sig = cols.join(',');
+  const linhasDia = [...tab.rows].filter(r => r.querySelector('input[id^="jornada_"]'));
+  const ativo = document.activeElement;
+
+  if (tab.dataset.sig !== sig) {
+    // estrutura mudou: refaz as colunas extras
+    tab.dataset.sig = sig;
+    tab.querySelectorAll('.cfg-dyn').forEach(n => n.remove());
+    tab.querySelectorAll('.cfg-oculta').forEach(n => n.classList.remove('cfg-oculta'));
+    const cab = tab.rows[0];
+    if (!base) { cab.cells[1].classList.add('cfg-oculta'); cab.cells[2].classList.add('cfg-oculta'); }
+    extras.forEach(k => cab.insertAdjacentHTML('beforeend', `<th class="cfg-dyn">Jornada</th><th class="cfg-dyn">Folga?</th>`));
+    linhasDia.forEach(r => {
+      const c0 = r.cells[0];
+      if (!c0.querySelector('.dia-curto')) c0.innerHTML = `<span class="dia-longo">${c0.textContent.trim()}</span><span class="dia-curto">${c0.textContent.trim().slice(0, 3)}</span>`;
+      if (!base) { r.cells[1].classList.add('cfg-oculta'); r.cells[2].classList.add('cfg-oculta'); }
+      const i = _DK.indexOf(r.querySelector('input[id^="jornada_"]').id.slice(8));
+      extras.forEach(k => r.insertAdjacentHTML('beforeend',
+        `<td class="cfg-dyn cfg-col-${k}"><input type="time" data-k="${k}" data-i="${i}" onchange="mudarEscalaColuna('${k}')"></td>` +
+        `<td class="cfg-dyn cfg-col-${k}"><input type="checkbox" data-k="${k}" data-i="${i}" onchange="mudarEscalaColuna('${k}')"></td>`));
+    });
+    if (cols.length > 1 || !base) {
+      const tit = tab.insertRow(0);
+      tit.className = 'cfg-dyn cfg-tit-row';
+      tit.innerHTML = '<th></th>' + cols.map(k => `<th colspan="2" class="cfg-tit-${k}"></th>`).join('');
+    }
+    tab.classList.toggle('multi', cols.length > 1);
+    tab.rows[cols.length > 1 || !base ? 1 : 0].cells[2].textContent = cols.length > 1 ? 'Folga?' : 'Descanso?';
+    const box = document.getElementById('modalConfigSemanal')?.firstElementChild;
+    if (box) box.style.width = cols.length > 1 ? `${260 + 200 * cols.length}px` : '480px';
+  }
+  // títulos (sem mexer no campo de data se a pessoa estiver nele)
+  cols.forEach(k => {
+    const th = tab.querySelector(`.cfg-tit-${k}`);
+    if (th && !(ativo && th.contains(ativo))) th.innerHTML = _rotuloColuna(k);
+  });
+  // valores das colunas extras (padrão ou personalizada), sem atrapalhar o campo em edição
+  extras.forEach(k => {
+    const c = _cfgInfo(k).c;
+    tab.querySelectorAll(`input[data-k="${k}"][data-i]`).forEach(x => {
+      if (x === ativo) return;
+      const i = +x.dataset.i;
+      if (x.type === 'time') x.value = `${_fmt2(Math.floor(c.j[i] / 60))}:${_fmt2(c.j[i] % 60)}`;
+      else x.checked = c.d.includes(i);
+    });
+  });
+  // total de cada coluna
+  const tot = document.getElementById('totalJornadaSemanal');
+  if (tot) {
+    tot.colSpan = 1 + 2 * cols.length;
+    if (cols.length > 1 || !base) tot.innerText = 'Total semanal: ' + cols.map(k => {
+      const c = _cfg(k); const t = c.j.reduce((a, x, i) => a + (c.d.includes(i) ? 0 : x), 0);
+      return `${k === 'antes' ? 'antiga' : (k === 'r42' ? '42h' : '40h')} = ${_fmtHM(t)}`;
+    }).join(' · ');
+  }
+}
+// Mudança feita numa coluna de período novo = escala personalizada desse período
+function mudarEscalaColuna(k) {
+  const tab = document.getElementById('tabelaConfigSemanal');
+  const j = Array(7).fill('00:00'), d = [];
+  tab.querySelectorAll(`input[type="time"][data-k="${k}"]`).forEach(x => { j[+x.dataset.i] = x.value || '00:00'; });
+  tab.querySelectorAll(`input[type="checkbox"][data-k="${k}"]`).forEach(x => { if (x.checked) d.push(+x.dataset.i); });
+  escalas[k] = { j, d };
+  recalcular();
+}
+function limparEscala(k) { escalas[k] = null; recalcular(); }
+function jornadaMinData(d) { return _cfg(regimeDaData(d)).j[d.getDay()]; }
+function descansoData(d) { return _cfg(regimeDaData(d)).d; }
+function dataDaLinha(linha) {
+  const di = document.getElementById('dataInicial')?.value;
+  if (!di) return null;
+  const d = new Date(di + 'T00:00:00');
+  d.setDate(d.getDate() + linha.rowIndex - 1);
+  return d;
+}
+
+function recalcular() {
+  atualizaTotalSemanal();
+  atualizarFolgasNaTabela();
+  recalcularTodasAsLinhas();
+  atualizarRegimeStatus();
+}
+
+// Guarda a Configuração Semanal do usuário enquanto o botão "Novo regime 5x2" usa a escala padrão
+let cfgBackup = null;
+function _restaurarCfg() {
+  if (!cfgBackup) return;
+  _DK.forEach((d, i) => { document.getElementById('jornada_' + d).value = cfgBackup.j[i]; });
+  document.querySelectorAll('input[name="descanso"]').forEach(c => { c.checked = cfgBackup.d.includes(parseInt(c.value)); });
+  cfgBackup = null;
+}
+function aplicarRegime(chave) {
+  if (abaCfg !== 'antes') mostrarAbaCfg('antes', true);
+  if (chave === 'auto') {
+    _restaurarCfg();
+    regimeAuto = true;
+  } else if (chave === 'antes') {
+    _restaurarCfg();
+    regimeAuto = false;
+    regimeAtual = 'antes';
+  } else {
+    const r = REGIMES[chave];
+    if (!r) return;
+    if (!cfgBackup) cfgBackup = { j: _DK.map(d => document.getElementById('jornada_' + d).value), d: getDescansoSemanal() };
+    regimeAuto = false;
+    regimeAtual = chave;
+    for (const dia in r.jornadas) document.getElementById('jornada_' + dia).value = r.jornadas[dia];
+    document.querySelectorAll('input[name="descanso"]').forEach(c => {
+      c.checked = r.descanso.includes(parseInt(c.value));
+    });
+  }
+  recalcular();
+}
+
+// ── Antecipar 40h a partir de uma data (fica no modo Automático, com a data salva) ──
+function _hojeIso() { return isoLocal(new Date()); }
+function _antecipado() { return regimeAuto && (_dm('r40') < DATA_LEI.r40 || _dm('r42') < DATA_LEI.r42); }
+let antecipaK = 'r42';
+function escolherAntecipa(k) {
+  antecipaK = k;
+  document.querySelectorAll('.ant-op').forEach(b => b.classList.toggle('sel', b.dataset.k === k));
+  const inp = document.getElementById('antecipaData');
+  inp.max = DATA_LEI[k];
+  if (!inp.value || inp.value > DATA_LEI[k]) inp.value = _hojeIso() < DATA_LEI[k] ? _hojeIso() : DATA_LEI[k];
+}
+function abrirAntecipar() {
+  const k = _dm('r40') < DATA_LEI.r40 ? 'r40' : 'r42';
+  const inp = document.getElementById('antecipaData');
+  inp.value = _antecipado() ? _dm(k) : '';
+  escolherAntecipa(k);
+  // período da planilha: vem preenchido com as datas da tela
+  document.getElementById('antecipaIni').value = document.getElementById('dataInicial')?.value || '';
+  document.getElementById('antecipaFim').value = document.getElementById('dataFinal')?.value || '';
+  document.getElementById('antecipaErro').textContent = '';
+  document.getElementById('modalAntecipar').style.display = 'flex';
+}
+function fecharAntecipar() { document.getElementById('modalAntecipar').style.display = 'none'; }
+function aplicarAntecipacao() {
+  const k = antecipaK;
+  const v = document.getElementById('antecipaData').value;
+  const err = document.getElementById('antecipaErro');
+  const ini = document.getElementById('antecipaIni').value;
+  const fim = document.getElementById('antecipaFim').value;
+  if (!ini || !fim) { err.textContent = 'Informe a data inicial e a final do período da planilha.'; return; }
+  if (fim < ini) { err.textContent = 'A data final do período é antes da inicial.'; return; }
+  if (!v) { err.textContent = 'Informe a partir de qual dia a empresa mudou.'; return; }
+  if (v > DATA_LEI[k]) { err.textContent = `A lei já exige ${k === 'r42' ? '42h' : '40h'} em ${formatarDataBR(DATA_LEI[k])}. Escolha uma data até esse dia.`; return; }
+  if (v > fim) { err.textContent = `A mudança (${formatarDataBR(v)}) é depois do fim do período (${formatarDataBR(fim)}): nesta planilha nada mudaria. Confira as datas.`; return; }
+  // Aplica o período na tela; a planilha é gerada ao fechar a Configuração Semanal
+  const elIni = document.getElementById('dataInicial'), elFim = document.getElementById('dataFinal');
+  const mudouPeriodo = elIni.value !== ini || elFim.value !== fim;
+  const tabela = document.querySelector('#painelPlanilha table');
+  const temLancamento = !!tabela && [...tabela.querySelectorAll('tbody input')].some(x => x.value) ||
+    !!tabela && [...tabela.querySelectorAll('tbody select')].some(x => x.value);
+  if (mudouPeriodo && temLancamento &&
+      !confirm('O período mudou. Gerar a planilha de novo para o novo período?\nOs horários já lançados na planilha atual serão apagados.')) return;
+  elIni.value = ini; elFim.value = fim;
+  if (!tabela || mudouPeriodo) gerarAposConfig = true;
+  fecharAntecipar();
+  if (!regimeAuto) aplicarRegime('auto');
+  if (k === 'r42') { dataMudanca.r40 = DATA_LEI.r40; mudarDataEscala('r42', v); }
+  else mudarDataEscala('r40', v); // se for antes da data das 42h, a de 42h acompanha (foi direto para 40h)
+  _msgData = `✅ ${k === 'r42' ? '42h' : '40h'} a partir de ${formatarDataBR(_dm(k))}. Os dias antes continuam como estavam.`;
+  abrirModalConfig();
+  mostrarAbaCfg(k);
+}
+// "Automático — segue a lei": volta as datas de mudança para os prazos da lei
+function voltarDatasDaLei() {
+  const custom = _dm('r42') !== DATA_LEI.r42 || _dm('r40') !== DATA_LEI.r40;
+  if (custom && regimeAuto && !confirm(`Voltar às datas da lei (42h em ${formatarDataBR(DATA_LEI.r42)} e 40h em ${formatarDataBR(DATA_LEI.r40)})?\nA data de mudança informada (${formatarDataBR(_dm(_dm('r40') < DATA_LEI.r40 ? 'r40' : 'r42'))}) será apagada.`)) return;
+  dataMudanca.r42 = DATA_LEI.r42; dataMudanca.r40 = DATA_LEI.r40; _msgData = '';
+  aplicarRegime('auto');
+}
+// Texto curto das datas antecipadas (card, botão e impressão)
+function _resumoDatas() {
+  if (!regimeAuto) return '';
+  if (_dm('r40') < DATA_LEI.r40) return `40h desde ${formatarDataBR(_dm('r40'))}`;
+  if (_dm('r42') < DATA_LEI.r42) return `42h desde ${formatarDataBR(_dm('r42'))}`;
+  return '';
+}
+
+function setRegimeAuto(v) {
+  if (!v) regimeAtual = regimeBase();
+  regimeAuto = !!v;
+  const ca = document.getElementById('regimeAuto'); if (ca) ca.checked = regimeAuto;
+  recalcular();
+}
+
+function on1236() {
+  if (document.getElementById('op1236')?.checked) setRegimeAuto(false);
+  else atualizarRegimeStatus();
+}
+
+// ── Opções especiais ────────────────────────────────────────────────────────
+function lerOpcoesRegime() {
+  const g = id => !!document.getElementById(id)?.checked;
+  return { auto: regimeAuto, comp: g('regimeCompensatorio'), e1236: g('op1236'),
+           turno: g('opTurno'),
+           escalas: { r42: escalas.r42, r40: escalas.r40 },
+           datasMudanca: { r42: _dm('r42'), r40: _dm('r40') } };
+}
+function aplicarOpcoesRegime(o) {
+  if (!o) return;
+  cfgBackup = null;
+  const s = (id, v) => { const e = document.getElementById(id); if (e) e.checked = !!v; };
+  s('regimeCompensatorio', o.comp); s('op1236', o.e1236); s('opTurno', o.turno);
+  regimeAuto = o.auto !== false; s('regimeAuto', regimeAuto);
+  if (!regimeAuto && REGIMES[o.regime]) regimeAtual = o.regime;
+  // Escalas e datas de cada período (arquivos antigos não têm: ficam automáticas, com as datas da lei)
+  escalas.r42 = o.escalas?.r42 || null;
+  escalas.r40 = o.escalas?.r40 || null;
+  dataMudanca.r42 = o.datasMudanca?.r42 || DATA_LEI.r42;
+  dataMudanca.r40 = o.datasMudanca?.r40 || DATA_LEI.r40;
+  if (!regimeAuto && o.regime === 'r40') {
+    const di = document.getElementById('dataInicial')?.value || _hojeIso();
+    regimeAuto = true;
+    dataMudanca.r40 = di < DATA_LEI.r40 ? di : DATA_LEI.r40;
+    if (dataMudanca.r40 < dataMudanca.r42) dataMudanca.r42 = dataMudanca.r40;
+    escalas.r40 = _lerTabelaCfg(); // a escala salva era a de 40h
+  }
+}
+// ── Status do regime ────────────────────────────────────────────────────────
+// Confere a escala (Configuração Semanal ou escala padrão) contra o limite de um regime
+const _NOMES_DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function _cfgManual() { return _escalaDe('antes'); }
+function avaliarRegime(k, o) {
+  const r = REGIMES[k];
+  const info = _cfgInfo(k);
+  const c = info.c;
+  const tot = c.j.reduce((s, x, i) => s + (c.d.includes(i) ? 0 : x), 0);
+  const rep = c.d.length;
+  const msgs = [];
+  let ok = true;
+  const aba = `coluna “${abaTxt(k)}” da Configuração Semanal`;
+  const exemplo = k === 'antes' ? '08:00 de segunda a sexta e 04:00 no sábado' : `${r.jornadas.seg} de segunda a sexta`;
+
+  // De onde veio a escala deste período (só no Automático)
+  if (info.origem === 'padrao') {
+    msgs.push(`ℹ️ Escala automática: a escala anterior soma ${_fmtHM(info.totDe)} e passa do limite, então a planilha usa a escala padrão 5x2 (${r.jornadas.seg} de segunda a sexta, sábado e domingo de descanso). Se a empresa usa outra escala, configure na ${aba}.`);
+  } else if (info.origem === 'herdada') {
+    msgs.push(`ℹ️ Escala automática: mesma escala do período anterior (cabe no limite). Para mudar, use a ${aba}.`);
+  } else if (info.origem === 'herdada-desc') {
+    ok = false;
+    msgs.push(`⚠️ Escala automática: a escala anterior tem só ${info.repDe} descanso, então a planilha considera sábado e domingo como descanso. Confira na ${aba}.`);
+  }
+
+  // Dia sem jornada (00:00) e sem marcar descanso: não conta como folga e confunde o cálculo
+  const zerados = _DK.map((_, i) => i).filter(i => !c.d.includes(i) && c.j[i] === 0);
+  if (zerados.length && !o.e1236) {
+    ok = false;
+    msgs.push(`⚠️ ${zerados.map(i => _NOMES_DIA[i]).join(', ')} ${zerados.length > 1 ? 'estão' : 'está'} com 00:00 mas sem marcar <b>Descanso?</b>. Marque a caixa se for folga.`);
+  }
+
+  // Horas por semana
+  if (o.e1236) {
+    msgs.push('ℹ️ Escala 12x36: as horas são conferidas pela média do período (ver "Conferência do período").');
+  } else if (tot > r.limite) {
+    ok = false;
+    msgs.push(`⚠️ Escala de <b>${_fmtHM(tot)}</b> por semana, acima do limite de <b>${_fmtHM(r.limite)}</b>: sobram <b>${_fmtHM(tot - r.limite)}</b> por semana, que viram hora extra. Ajuste a jornada (ex.: ${exemplo}).`);
+  } else if (tot < r.limite) {
+    ok = false;
+    msgs.push(`⚠️ Escala de <b>${_fmtHM(tot)}</b> por semana: faltam <b>${_fmtHM(r.limite - tot)}</b> para o limite de ${_fmtHM(r.limite)}. Só está certo se o contrato for de menos horas ou se a empresa antecipou uma jornada menor. Senão, complete a jornada (ex.: ${exemplo}).`);
+  } else {
+    msgs.push(`✅ Escala de ${_fmtHM(tot)} por semana, igual ao limite de ${_fmtHM(r.limite)}.`);
+  }
+
+  // Dias de descanso
+  if (o.comp && r.repousos >= 2) {
+    msgs.push('ℹ️ Regime compensatório ativo: repousos conferidos pela média do mês (ver "Conferência do período").');
+  } else if (o.e1236) {
+    msgs.push('ℹ️ Escala 12x36: configure 12:00 nos dias de trabalho, marque "Folga" nos dias de descanso e confira a média no período (Art. 8º).');
+  } else if (rep < r.repousos) {
+    ok = false;
+    msgs.push(r.repousos >= 2
+      ? `⚠️ Só <b>${rep}</b> dia de descanso marcado. A escala 6x1 acabou: são <b>2 descansos por semana</b> (5x2). Falta marcar <b>${r.repousos - rep}</b> dia (ex.: sábado).`
+      : `⚠️ Marque ${r.repousos} dia de descanso na Configuração Semanal (hoje: ${rep}).`);
+  } else {
+    msgs.push(`✅ ${rep} dia(s) de descanso por semana (mínimo ${r.repousos}).`);
+  }
+  if (o.turno && Math.max(...c.j.filter((m, i) => !c.d.includes(i))) > 360) {
+    ok = false;
+    msgs.push('⚠️ Turno ininterrupto de revezamento: jornada de 6h diárias, salvo negociação coletiva (Art. 7º).');
+  }
+  return { msgs, ok };
+}
+
+// Períodos da lei que caem nas datas escolhidas
+function _etapasPeriodo() {
+  const di = document.getElementById('dataInicial')?.value;
+  const df = document.getElementById('dataFinal')?.value || di;
+  const E = etapasLei();
+  if (!di) { const k = regimeBase(); return E.filter(e => e.k === k); }
+  return E.filter(e => di <= e.ate && df >= e.de);
+}
+
+let regimeDetAberto = false; // card do regime começa fechado
+function atualizarRegimeStatus() {
+  const el = document.getElementById('regimeStatus');
+  if (!el) return;
+  const o = lerOpcoesRegime();
+  const k = regimeBase();
+  const r = REGIMES[k];
+  marcarRegime(regimeAuto ? (_antecipado() ? 'antecipar' : 'auto') : k);
+  const ai = document.getElementById('anteciparInfo');
+  if (ai) ai.innerHTML = _antecipado() ? `<b>${_resumoDatas()}</b> · clique para mudar` : 'a empresa mudou antes do prazo';
+  const pr = document.getElementById('regimePrint');
+  let ok = true, html = '';
+
+  if (regimeAuto) {
+    const noPeriodo = _etapasPeriodo();
+    html = '<b>Automático pela data</b> — a jornada muda sozinha nas datas abaixo:<br>' +
+      etapasLei().map(e => {
+        const x = REGIMES[e.k];
+        const sel = noPeriodo.some(n => n.k === e.k);
+        return `<div class="etapa${sel ? ' etapa-sel' : ''}">📅 <b>${e.txt}:</b> ${_fmtHM(x.limite)} por semana · ${x.repousos} dia(s) de repouso${sel ? ' <em>◀ período selecionado</em>' : ''}</div>`;
+      }).join('');
+    noPeriodo.forEach(e => {
+      const a = avaliarRegime(e.k, o);
+      ok = ok && a.ok;
+      html += `<div class="etapa-chk"><b>Conferência — ${e.txt}:</b><br>${a.msgs.join('<br>')}</div>`;
+    });
+    html += '<div class="etapa-nota">ℹ️ Cada período tem a sua escala na Configuração Semanal (abas). A data da mudança também fica lá, e a empresa pode mudar antes do prazo da lei. Aba não configurada usa a escala anterior se ela couber no limite; senão, a escala padrão (42h: 8h24 por dia; 40h: 8h por dia; sábado e domingo de descanso). A tolerância de 10 min por dia continua valendo.</div>';
+    if (pr) pr.innerText = `Regime considerado: automático pela data (${etapasLei().map(e => e.curto).join(' · ')}) — 2 repousos semanais a partir de ${formatarDataBR(_dm('r42'))}`;
+  } else {
+    const a = avaliarRegime(k, o);
+    ok = a.ok;
+    const df = document.getElementById('dataFinal')?.value || document.getElementById('dataInicial')?.value || '';
+    if (k === 'antes' && df >= '2026-12-16') {
+      ok = false;
+      a.msgs.unshift('⚠️ O período escolhido passa de 15/12/2026. A partir de 16/12/2026 a lei exige no máximo <b>42h</b> e <b>2 descansos</b> por semana. O antigo regime serve só para períodos até 15/12/2026 (ou para comparação). Para seguir a lei, use <b>Automático</b>.');
+    }
+    if (k === 'r40') {
+      a.msgs.unshift('ℹ️ <b>Antecipação:</b> a lei exige 42h de 16/12/2026 a 15/12/2027 e 40h só a partir de 16/12/2027. A empresa pode adotar 40h antes, porque jornada menor é permitida, mas <b>sem reduzir o salário</b> (Art. 6º). Se a empresa vai seguir o prazo da lei, use <b>Automático</b>.');
+    }
+    html = `<b>${NOME_FIXO[k]}</b><br>` + a.msgs.join('<br>');
+    if (pr) pr.innerText = `Regime considerado: ${NOME_FIXO[k]} — limite semanal ${_fmtHM(r.limite)} — ${r.repousos} repouso(s) semanal(is)`;
+  }
+  // Card recolhível: só o resumo fica visível; clicar abre/fecha os detalhes (estado mantido entre atualizações)
+  const resumo = (regimeAuto ? (_resumoDatas() ? `📅 Antecipado: ${_resumoDatas()}` : '📅 Automático — segue a lei') : `📅 ${NOME_FIXO[k]}`) +
+    (ok ? ' — <span class="res-ok">✅ configuração OK</span>' : ' — <span class="res-alerta">⚠️ tem avisos</span>');
+  el.className = ok ? 'ok' : 'alerta';
+  el.innerHTML = `<details class="regime-det"${regimeDetAberto ? ' open' : ''} ontoggle="regimeDetAberto=this.open;this.querySelector('.det-dica').textContent='(clique para '+(this.open?'esconder':'ver')+' detalhes)'">` +
+    `<summary>${resumo} <small class="det-dica">(clique para ${regimeDetAberto ? 'esconder' : 'ver'} detalhes)</small></summary>` +
+    `<div class="regime-det-corpo">${html}</div></details>`;
+  atualizarAvisoConfig();
+  atualizarConferenciaPeriodo();
+}
+
+// ── Avisos dentro do modal "Configuração Semanal" ───────────────────────────
+function atualizarAvisoConfig() {
+  _renderAbas();
+  const el = document.getElementById('cfgAviso');
+  if (!el) return;
+  const o = lerOpcoesRegime();
+  const lista = regimeAuto ? _etapasPeriodo() : [{ k: regimeAtual, txt: NOME_FIXO[regimeAtual] }];
+  let ok = true, problemas = '', completo = '';
+  lista.forEach(e => {
+    const r = REGIMES[e.k];
+    const a = avaliarRegime(e.k, o);
+    ok = ok && a.ok;
+    const cab = `<b>${e.txt}</b> <small>(${r.limite / 60}h por semana · ${r.repousos} descanso${r.repousos > 1 ? 's' : ''})</small>`;
+    completo += `<div class="cfg-bloco">${cab}<br>${a.msgs.join('<br>')}</div>`;
+    if (!a.ok) {
+      const ir = '';
+      const corrigir = !o.e1236 && r.repousos >= 2
+        ? `<div class="cfg-botoes"><button type="button" onclick="usarEscala5x2('${e.k}')">Corrigir: usar ${r.limite / 60}h padrão (${r.jornadas.seg} seg–sex)</button></div>` : '';
+      problemas += `<div class="cfg-bloco">${cab}${ir}<br>${a.msgs.filter(m => m.startsWith('⚠️')).join('<br>')}${corrigir}</div>`;
+    }
+  });
+  el.className = ok ? 'ok' : 'alerta';
+  el.innerHTML = (ok ? '<div class="cfg-aviso-tit">✅ Escala certa para as datas escolhidas.</div>' : '<div class="cfg-aviso-tit">⚠️ Confira a escala:</div>' + problemas) +
+    `<details class="cfg-det"><summary>ver conferência completa</summary>${completo}</details>`;
+}
+
+// Preenche a escala do período com a escala padrão 5x2 (no Automático, na aba do período)
+function usarEscala5x2(k) {
+  const r = REGIMES[k];
+  if (!r) return;
+  const v = { j: _DK.map(d => r.jornadas[d]), d: r.descanso.slice() };
+  if (regimeAuto && k !== 'antes') escalas[k] = v;
+  else { _trocandoAba = true; _escreverTabelaCfg(v); _trocandoAba = false; }
+  recalcular();
+}
+
+// ── Mudança de escala dentro do período: marca a linha e resume no rodapé ──
+function _descEscala(k) {
+  const c = _cfg(k);
+  const tot = c.j.reduce((s, x, i) => s + (c.d.includes(i) ? 0 : x), 0);
+  const nomes = [1, 2, 3, 4, 5, 6, 0].filter(i => c.d.includes(i)).map(i => _NOMES_DIA[i].slice(0, 3));
+  return `${_fmtHM(tot)}/semana · descanso: ${nomes.join(', ') || 'nenhum'}`;
+}
+function marcarMudancasEscala(linhas, base) {
+  const trechos = [];
+  linhas.forEach((linha, i) => {
+    const d = new Date(base); d.setDate(base.getDate() + i);
+    const k = regimeDaData(d);
+    const ult = trechos[trechos.length - 1];
+    const muda = ult && ult.k !== k;
+    if (!ult || muda) trechos.push({ k, ini: new Date(d), fim: new Date(d) }); else ult.fim = new Date(d);
+    const celSemana = linha.cells[1];
+    if (muda) {
+      linha.classList.add('linha-mudanca');
+      linha.title = `A partir deste dia: nova escala (${_descEscala(k)})`;
+      // etiqueta via CSS (::after) — não entra no texto lido pelo cálculo nem no salvar
+      if (celSemana) celSemana.setAttribute('data-mudanca', `▶ nova escala ${REGIMES[k].limite / 60}h`);
+    } else {
+      linha.classList.remove('linha-mudanca');
+      linha.removeAttribute('title');
+      if (celSemana) celSemana.removeAttribute('data-mudanca');
+    }
+  });
+  const br = d => formatarDataBR(isoLocal(d));
+  const el = document.getElementById('totalEscalas');
+  const txt = trechos.map(t => {
+    const nome = regimeAuto ? `${REGIMES[t.k].limite / 60}h` : NOME_FIXO[t.k];
+    return `${br(t.ini)} a ${br(t.fim)}: ${nome} — ${_descEscala(t.k)}`;
+  });
+  window._escalasTxt = txt.join(' | ');
+  if (el) el.innerHTML = (trechos.length > 1 ? '<b>⚠️ Mudança de escala no período</b> (linha marcada em laranja)<br>' : '') + txt.join('<br>');
+}
+
+// ── Conferência do período: Art. 3º, 4º §§3º-4º, 5º §6º, 8º, 12 ─────────────
+function atualizarConferenciaPeriodo() {
+  const el = document.getElementById('regimePeriodo');
+  window._restWork = { dobro: 0, comp: 0 };
+  window._excesso1236 = 0;
+  window._semanasFalta = 0;
+  const tabela = document.querySelector('#painelPlanilha table');
+  const di = document.getElementById('dataInicial')?.value;
+  if (!el || !tabela || !di) { if (el) el.style.display = 'none'; return; }
+
+  const o = lerOpcoesRegime();
+  const linhas = tabela.querySelectorAll('tbody tr');
+  const base = new Date(di + 'T00:00:00');
+  const conv = t => { const m = (t || '').match(/(\d+)h(\d+)m/); return m ? (+m[1]) * 60 + (+m[2]) : 0; };
+  const semanas = {};
+  const diasPorLimite = {};
+  let previstaMin = 0;
+  const vistos = {};
+  let limiteMin = 0, normalMin = 0, diasNovos = 0, repNovos = 0, seq = 0, maxSeq = 0;
+
+  marcarMudancasEscala(linhas, base);
+  linhas.forEach((linha, i) => {
+    const d = new Date(base); d.setDate(base.getDate() + i);
+    const r = REGIMES[regimeDaData(d)];
+    vistos[regimeDaData(d)] = 1;
+    const novo = r.repousos >= 2;
+    const sit = linha.cells[2]?.querySelector('select')?.value || '';
+    const afastado = sit === 'ferias' || sit === 'licenca'; // fora do limite e da contagem de repousos
+    if (!afastado) { limiteMin += r.limite / 7; if (novo) diasNovos++; diasPorLimite[r.limite] = (diasPorLimite[r.limite] || 0) + 1; }
+    if (!afastado && !descansoData(d).includes(d.getDay())) previstaMin += jornadaMinData(d);
+    const temHorario = !afastado && [3, 4, 5, 6].some(c => linha.cells[c]?.querySelector('input')?.value);
+    const ehRepouso = afastado || !temHorario && (sit === 'folga' || (descansoData(d).includes(d.getDay()) && sit !== 'excecao'));
+    if (ehRepouso) { if (novo && !afastado) repNovos++; seq = 0; }
+    else if (temHorario) { seq++; if (seq > maxSeq) maxSeq = seq; }
+
+    const tTxt = linha.querySelector('.horasTrabalhadas')?.innerText;
+    if (tTxt && tTxt !== '-') normalMin += Math.max(0, conv(tTxt) - conv(linha.querySelector('.extras')?.innerText));
+
+    const m = new Date(d); m.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const key = isoLocal(m);
+    const w = semanas[key] || (semanas[key] = { dias: 0, novos: 0, rep: 0, folgaComp: false, restWork: 0, falta: false });
+    w.dias++; if (novo) w.novos++; if (ehRepouso) w.rep++;
+    if (sit === 'folga' && !temHorario) w.folgaComp = true;
+    w.restWork += parseInt(linha.getAttribute('data-repouso-min') || '0');
+    if (sit === 'falta' || (temHorario && conv(linha.querySelector('.faltas')?.innerText) > 0 && sit !== 'abonado' && sit !== 'atestado')) w.falta = true;
+  });
+
+  let dobro = 0, comp = 0, semFalta = 0;
+  const semRepFalha = [];
+  for (const key in semanas) {
+    const w = semanas[key];
+    if (w.restWork > 0) { if (w.folgaComp) comp += w.restWork; else dobro += w.restWork; }
+    if (w.falta) semFalta++;
+    if (w.dias === 7 && w.novos === 7 && w.rep < 2) semRepFalha.push(formatarDataBR(key));
+  }
+  window._restWork = { dobro, comp };
+  window._semanasFalta = semFalta;
+
+  const dias = linhas.length;
+  const msgs = [`<b>Conferência do período</b> (${dias} dias)`];
+  let ok = true;
+
+  const mediaSem = limiteMin / dias * 7;
+  const semanasN = Math.ceil(dias / 7);
+  const limiteMes = mediaSem * semanasN; // período arredondado p/ semanas inteiras (evita falso alerta em meses de 28-31 dias)
+  const detalheLimite = `${_fmtHM(mediaSem)} por semana × ${semanasN} semana(s) inteira(s)`;
+  // Rodapé da tabela: limite legal x jornada prevista pela Configuração Semanal
+  const elLim = document.getElementById('totalLimiteLegal');
+  if (elLim) {
+    const excedeSem = Object.keys(vistos).map(k => { const c = _cfg(k); const t = c.j.reduce((a, m, i) => a + (c.d.includes(i) ? 0 : m), 0); return t > REGIMES[k].limite ? `${_fmtHM(t)}/semana (limite ${_fmtHM(REGIMES[k].limite)})` : null; }).filter(Boolean);
+    const cabe = previstaMin <= limiteMes + 1 && !excedeSem.length;
+    // Período sem escala própria em que a planilha trocou pela escala padrão
+    const trocada = regimeAuto ? Object.keys(vistos).filter(k => k !== 'antes' && ['padrao', 'herdada-desc'].includes(_cfgInfo(k).origem)) : [];
+    // Semana configurada abaixo do limite (comparação semanal: o limite do mês é arredondado p/ semanas inteiras)
+    const abaixoSem = Object.keys(vistos).map(k => { const c = _cfg(k); const t = c.j.reduce((a, x, i) => a + (c.d.includes(i) ? 0 : x), 0); return t < REGIMES[k].limite ? `${_fmtHM(t)}/semana, faltam ${_fmtHM(REGIMES[k].limite - t)} para ${_fmtHM(REGIMES[k].limite)}` : null; }).filter(Boolean);
+    elLim.innerHTML = `${_fmtHM(limiteMes)} <span style="font-weight:400">(${detalheLimite})</span><br>` +
+      (!cabe ? `<span style="color:#c62828">⚠️ Jornada prevista (${_fmtHM(previstaMin)}) acima do limite${excedeSem.length ? ` — escala semanal ${excedeSem.join(", ")}` : ""}: ajuste a Configuração Semanal (a diferença é hora extra).</span>`
+        : abaixoSem.length && !o.e1236 ? `<span style="color:#b26a00">⚠️ Jornada abaixo do limite (${abaixoSem.join(' · ')}). Confira se o contrato é de menos horas; se não for, ajuste a Configuração Semanal.</span>`
+        : `<span style="color:#2e7d32">✅ Jornada prevista (${_fmtHM(previstaMin)}) cabe no limite — Configuração Semanal OK.</span>`) +
+      (trocada.length ? `<br><span style="color:#b26a00">ℹ️ ${trocada.map(abaTxt).join(' e ')}: sem escala própria, a planilha usa a escala padrão 5x2. Confira na Configuração Semanal.</span>` : '');
+  }
+  // Art. 3º / Art. 8º — média no mês-calendário
+  if (o.e1236) {
+    const exc = Math.max(0, normalMin - limiteMin);
+    window._excesso1236 = exc;
+    msgs.push(`12x36 (Art. 8º): média semanal ${_fmtHM(normalMin / dias * 7)} (limite ${_fmtHM(limiteMin / dias * 7)}). ` +
+      (exc > 0 ? `⚠️ Excedente de <b>${_fmtHM(exc)}</b> no período: compensar ou pagar como hora extra.` : '✅ Sem excedente.'));
+    if (exc > 0) ok = false;
+  } else if (normalMin === 0) {
+    msgs.push(`ℹ️ Nenhuma hora lançada ainda. Limite médio do período: ${_fmtHM(limiteMes)} (${detalheLimite}) — Art. 3º.`);
+  } else if (normalMin <= limiteMes + 1) {
+    msgs.push(`✅ Horas normais ${_fmtHM(normalMin)} dentro do limite médio do período (${_fmtHM(limiteMes)} = ${detalheLimite}) — Art. 3º.`);
+  } else {
+    ok = false;
+    msgs.push(`⚠️ Horas normais ${_fmtHM(normalMin)} acima do limite médio do período (${_fmtHM(limiteMes)} = ${detalheLimite}) — Art. 3º.`);
+  }
+
+  // Art. 4º — repousos
+  if (diasNovos > 0 && !o.e1236) {
+    if (o.comp) {
+      const nec = Math.ceil(2 * diasNovos / 7);
+      const okRep = repNovos >= nec;
+      msgs.push(okRep ? `✅ ${repNovos} repousos no regime novo (mínimo ${nec} = 2×${diasNovos}/7 p/ cima) — Art. 4º §4º.`
+                      : `⚠️ ${repNovos} repousos no regime novo; mínimo ${nec} (2×${diasNovos}/7 p/ cima) — Art. 4º §4º.`);
+      const okSeq = maxSeq <= 6;
+      msgs.push(okSeq ? `✅ Maior sequência de trabalho: ${maxSeq} dia(s) (máx. 6) — Art. 4º §3º.`
+                      : `⚠️ ${maxSeq} dias seguidos de trabalho (máx. 6) — Art. 4º §3º.`);
+      ok = ok && okRep && okSeq;
+    } else if (semRepFalha.length) {
+      ok = false;
+      msgs.push(`⚠️ Semanas (seg–dom) com menos de 2 repousos: início em ${semRepFalha.join(', ')} — Art. 4º.`);
+    } else {
+      msgs.push('✅ Todas as semanas completas do regime novo têm 2 repousos — Art. 4º.');
+    }
+  }
+
+  // Horas faltando / sobrando no período (já com a tolerância de 10 min aplicada dia a dia)
+  let faltasMin = 0, extrasMin = 0;
+  linhas.forEach(l => { faltasMin += conv(l.querySelector('.faltas')?.innerText); extrasMin += conv(l.querySelector('.extras')?.innerText); });
+  if (faltasMin > 0) msgs.push(`⚠️ Faltam <b>${_fmtHM(faltasMin)}</b> no período (faltas e atrasos/saídas acima da tolerância de 10 min).`);
+  if (extrasMin > 0) msgs.push(`ℹ️ Horas extras no período: <b>${_fmtHM(extrasMin)}</b>.`);
+  if (faltasMin > 0) ok = false;
+  msgs.push('ℹ️ Tolerância de 10 min por dia (CLT art. 58 §1º): até 10 min não contam; passou de 10 min, conta o tempo todo. A conta usa a jornada da Configuração Semanal (no regime de 42h, configure 08:24).');
+
+  // Art. 5º §6º — trabalho em dia de repouso
+  if (dobro || comp) {
+    msgs.push(`ℹ️ Trabalho em dia de repouso: <b>${_fmtHM(dobro)}</b> a pagar em dobro; <b>${_fmtHM(comp)}</b> compensado por folga na mesma semana — Art. 5º §6º.`);
+  }
+  // Art. 12 — perda do repouso
+  if (semFalta) {
+    msgs.push(`⚠️ ${semFalta} semana(s) (seg–dom) com falta ou atraso sem justificativa: perde a remuneração do repouso — Art. 12.`);
+  }
+  el.className = ok ? 'ok' : 'alerta';
+  el.style.display = 'block';
+  el.innerHTML = msgs.join('<br>');
+}
+
+// Mudança feita pela pessoa na tabela = escala própria da aba ativa (roda antes dos onchange dos campos)
+document.getElementById('tabelaConfigSemanal')?.addEventListener('change', () => {
+  if (!_trocandoAba) escalas[abaCfg] = _lerTabelaCfg();
+}, true);
+document.getElementById('dataInicial')?.addEventListener('change', atualizarRegimeStatus);
+document.getElementById('dataFinal')?.addEventListener('change', atualizarRegimeStatus);
+atualizarRegimeStatus();
 </script>
 
 <style>
@@ -2114,6 +2988,115 @@ button[onclick*="abrirWhatsApp"]:hover {
   #modalSalvar { display: none !important; }
 }
 
+/* Campos da tabela mais compactos para caber em telas de notebook */
+#painelPlanilha td input[type="time"] { padding: 6px 4px; }
+#painelPlanilha td select { padding: 6px 22px 6px 8px; background-position: right 6px center; }
+
+/* Evita estouro horizontal da página (padding + width:100%) */
+#painelPlanilha, #painelRegime, #regimePeriodo, #painelConfig { box-sizing: border-box; max-width: 100%; }
+
+/* ─── Painel de regime (Portaria MTE 2.041/2026) ─── */
+#painelRegime {
+  background: white;
+  border-radius: var(--radius-md);
+  box-shadow: 0 3px 15px rgba(0,0,0,0.07);
+  border-left: 4px solid var(--warning);
+  padding: 16px 20px;
+  margin-bottom: 20px;
+}
+.regime-titulo { font-size: 17px; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+.regime-titulo small { font-weight: 400; color: #777; font-size: 12px; }
+.regime-botoes { display: flex; flex-wrap: wrap; gap: 10px; }
+.regime-btn {
+  flex: 1 1 200px; margin: 0 !important; text-align: left;
+  background: var(--gray-200) !important; color: var(--primary) !important;
+  border: 2px solid var(--gray-300); text-transform: none !important; letter-spacing: 0;
+  padding: 10px 14px !important; font-size: 16px !important;
+}
+.regime-btn span { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; color: #555; }
+.regime-btn.ativo { background: linear-gradient(90deg, var(--primary) 60%, var(--primary-light) 100%) !important; color: #fff !important; border-color: var(--primary); }
+.regime-sel { display: none; font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; background: #ffd54f; color: #3e2f00; border-radius: 10px; padding: 2px 10px; margin-bottom: 6px; width: fit-content; }
+.regime-btn.ativo .regime-sel { display: block; }
+.regime-btn.ativo { box-shadow: 0 0 0 3px rgba(255,213,79,.55), var(--shadow-md); }
+.regime-btn.ativo span { color: #dbe8f3; }
+#regimeStatus { margin-top: 12px; padding: 10px 14px; border-radius: 6px; font-size: 13px; line-height: 1.6; }
+.etapa { padding: 3px 8px; margin: 3px 0; border-radius: 5px; }
+.etapa-sel { background: #fff3c4; border: 1px solid #ffd54f; }
+.etapa-sel em { font-style: normal; font-weight: 700; color: #7a5a00; }
+.etapa-chk { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #bbb; }
+.etapa-nota { margin-top: 8px; color: #555; font-size: 12px; }
+#painelPlanilha tr.linha-mudanca td { border-top: 3px solid #f57c00 !important; }
+#painelPlanilha tr.linha-mudanca td[data-mudanca]::after { content: attr(data-mudanca); display: block; margin-top: 2px; font-size: 10.5px; font-weight: 700; color: #e65100; white-space: nowrap; }
+@media print { #painelPlanilha tr.linha-mudanca td { border-top: 2px solid #000 !important; } }
+#cfgAbas { margin-bottom: 8px; }
+#painelConfig { overflow-x: auto; }
+.cfg-oculta { display: none !important; }
+.dia-curto { display: none; }
+.cfg-tit-row th { background: #fff3e0 !important; color: #5d4037 !important; font-size: 12px; text-transform: none; letter-spacing: 0; line-height: 1.3; padding: 6px 4px !important; vertical-align: top; }
+.cfg-tit-row th small { display: block; font-weight: 400; font-size: 10.5px; color: #795548; margin-top: 2px; }
+.cfg-tit-row th a { color: var(--primary); }
+.cfg-tit-row .cfg-dt { display: block; margin: 3px auto 0; font-size: 12px; padding: 2px 4px; max-width: 140px; }
+#tabelaConfigSemanal.multi td.cfg-dyn, #tabelaConfigSemanal.multi tr:not(.cfg-tit-row) th.cfg-dyn { background: #fffaf2; }
+#tabelaConfigSemanal.multi input[type="time"] { max-width: 105px; }
+.ant-periodo { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 6px; }
+.ant-periodo label { flex: 1 1 130px; min-width: 0; font-size: 12.5px; color: #555; }
+.ant-periodo input { display: block; width: 100%; min-width: 0; margin-top: 3px; box-sizing: border-box; padding-left: 6px; padding-right: 4px; }
+.ant-opcoes { display: flex; gap: 10px; margin-top: 6px; }
+.ant-op { flex: 1; padding: 10px !important; font-size: 18px !important; font-weight: 700; background: #e9eef3 !important; color: #234 !important; border: 2px solid transparent !important; box-shadow: none !important; text-transform: none !important; letter-spacing: 0 !important; }
+.ant-op small { display: block; font-size: 12px; font-weight: 400; color: #567; }
+.ant-op.sel { background: var(--primary) !important; color: #fff !important; border-color: #ffd54f !important; }
+.ant-op.sel small { color: #dbe8f3; }
+.cfg-det { margin-top: 6px; font-size: 12px; }
+.cfg-det summary { cursor: pointer; color: var(--primary); }
+.cfg-datas { font-size: 12.5px; background: #fff3e0; border: 1px solid #ffcc80; border-radius: 6px; padding: 6px 9px; margin-bottom: 8px; line-height: 1.5; }
+.cfg-abas-tit { font-size: 12px; font-weight: 700; color: var(--primary); margin-bottom: 6px; }
+.cfg-abas { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfg-aba { flex: 1 1 120px; text-align: left; padding: 7px 9px !important; font-size: 12px !important; text-transform: none !important; letter-spacing: 0 !important; background: #e9eef3 !important; color: #234 !important; border: 2px solid transparent !important; border-radius: 6px; box-shadow: none !important; }
+.cfg-aba small { display: block; font-weight: 400; font-size: 11px; color: #567; margin-top: 2px; }
+.cfg-aba.no-periodo { border-color: #ffd54f !important; }
+.cfg-aba.ativa { background: var(--primary) !important; color: #fff !important; }
+.cfg-aba.ativa small { color: #dbe8f3; }
+.cfg-data { display: block; margin-top: 8px; font-size: 12.5px; font-weight: 600; }
+.cfg-data input { margin: 4px 0; max-width: 170px; }
+.cfg-data small { display: block; font-weight: 400; color: #666; }
+.cfg-abas-nota { margin-top: 6px; font-size: 12px; color: #555; }
+.cfg-alerta { color: #b26a00; font-weight: 600; }
+.cfg-aba-reset, .cfg-ir { margin-top: 6px; padding: 4px 9px !important; font-size: 11.5px !important; text-transform: none !important; letter-spacing: 0 !important; background: #fff !important; color: var(--primary) !important; border: 1px solid var(--primary) !important; box-shadow: none !important; }
+.cfg-ir { margin: 0 0 0 6px; }
+#cfgAviso { margin-top: 10px; padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.55; }
+#cfgAviso.ok { background: #f0f7f0; border: 1px solid #c8e6c9; }
+#cfgAviso.alerta { background: #fff8e1; border: 1px solid #ffb300; }
+.cfg-aviso-tit { font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+.cfg-bloco { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #ccc; }
+.cfg-bloco small { color: #666; font-weight: 400; }
+.cfg-botoes { margin-top: 8px; font-weight: 600; }
+.cfg-botoes button { margin: 4px 4px 0 0; padding: 5px 10px; font-size: 12px; }
+.cfg-info { margin-top: 10px; font-size: 12.5px; line-height: 1.5; background: #f5f8fb; border: 1px solid #d8e2ec; border-radius: 6px; padding: 6px 10px; }
+.cfg-info summary { cursor: pointer; font-weight: 700; color: var(--primary); }
+.cfg-info ul { margin: 6px 0 2px; padding-left: 18px; }
+.cfg-info li { margin-bottom: 4px; }
+#regimeStatus .regime-det > summary { cursor: pointer; font-weight: 700; color: var(--primary); list-style-position: inside; }
+#regimeStatus .det-dica { font-weight: 400; color: #777; font-size: 12px; }
+#regimeStatus .res-ok { color: #2e7d32; }
+#regimeStatus .res-alerta { color: #b26a00; }
+#regimeStatus .regime-det-corpo { margin-top: 6px; }
+#regimeStatus.ok { background: #f0f7f0; border: 1px solid #c8e6c9; }
+#regimeStatus.alerta { background: #fff8e1; border: 1px solid #ffe082; }
+.regime-opcoes { margin-top: 8px; font-size: 13px; }
+.regime-opcoes summary { cursor: pointer; font-weight: 700; color: var(--primary); }
+.regime-check { display: block; margin-top: 10px; font-size: 13px; font-weight: 600; flex: 1 1 100%; }
+#regimePeriodo { display: none; margin-top: 10px; padding: 10px 14px; border-radius: 6px; font-size: 13px; line-height: 1.6; }
+#regimePeriodo.ok { background: #f0f7f0; border: 1px solid #c8e6c9; }
+#regimePeriodo.alerta { background: #fff8e1; border: 1px solid #ffe082; }
+.sim-tab { margin-top: 0; font-size: 13px; }
+.sim-tab th, .sim-tab td { font-size: 12px !important; padding: 5px 6px !important; }
+.sim-tab tr.sel td { background: #e3f2fd; font-weight: 700; }
+@media print {
+  #painelRegime { display: none !important; }
+  #regimePeriodo { display: none !important; }
+  #regimePrint { display: block !important; font-size: 11px; margin-bottom: 6px; }
+}
+
 /* ─── Responsividade geral ─── */
 body {
   padding: 12px 16px;
@@ -2196,6 +3179,30 @@ body {
 
   /* Tabela: fonte menor no celular */
   th, td { font-size: 12px !important; padding: 6px 3px !important; }
+
+  /* Configuração Semanal no celular: cabe a coluna "Descanso?" sem cortar */
+  #modalConfigSemanal > div > div:nth-child(2) { padding: 10px 10px 4px !important; }
+  #modalConfigSemanal #painelConfig { padding: 8px !important; box-shadow: none; }
+  #tabelaConfigSemanal { table-layout: fixed; }
+  #tabelaConfigSemanal th { font-size: 11px !important; letter-spacing: 0 !important; padding: 6px 2px !important; }
+  #tabelaConfigSemanal:not(.multi) th:nth-child(1) { width: 32%; }
+  #tabelaConfigSemanal:not(.multi) th:nth-child(3) { width: 24%; }
+  #tabelaConfigSemanal.multi { table-layout: auto; min-width: 100%; }
+  #tabelaConfigSemanal.multi td:first-child { font-size: 12px !important; font-weight: 600; }
+  #tabelaConfigSemanal.multi .dia-longo { display: none; }
+  #tabelaConfigSemanal.multi .dia-curto { display: inline; }
+  #tabelaConfigSemanal.multi input[type="time"] { font-size: 13px; padding: 5px 2px !important; min-width: 58px; }
+  #tabelaConfigSemanal.multi input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
+  #tabelaConfigSemanal.multi td:first-child { white-space: nowrap; padding: 4px 3px !important; }
+  #modalConfigSemanal #painelConfig { padding: 6px !important; }
+  #tabelaConfigSemanal.multi th { font-size: 10px !important; }
+  #tabelaConfigSemanal.multi input[type="checkbox"] { width: 20px; height: 20px; }
+  .cfg-tit-row .cfg-dt { max-width: 118px; font-size: 11px; }
+  #tabelaConfigSemanal td { padding: 4px 2px !important; word-break: break-word; }
+  #tabelaConfigSemanal input[type="time"] { width: 100%; min-width: 0; padding: 6px 2px !important; font-size: 14px; box-sizing: border-box; }
+  #tabelaConfigSemanal input[type="checkbox"] { width: 22px; height: 22px; }
+  #cfgAviso, .cfg-info { font-size: 12px; padding: 8px; }
+  .cfg-botoes button { width: 100%; margin: 6px 0 0; }
 }
 
 @media (max-width: 400px) {
